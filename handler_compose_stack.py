@@ -263,7 +263,7 @@ def get_updated_stack_folders_v2(update_files: list[tuple[Path, str]]) -> list[P
 
     # Check if each file is in one of the folders
     for change in update_files:
-        file = change[0]
+        file = change["path"]
 
         stack_folder = _get_folder_containing_file(file, all_stack_folders)
         if stack_folder is not None:

@@ -19,7 +19,7 @@ logger = logging.getLogger(
 ####################################################################################################
 
 
-def _append_file_change(changed_files: list[Path], file_path, change_string) -> list[Path]:
+def _append_file_change(changed_files: list[dict], file_path, change_string):
     def _in_watched_folder(p: Path) -> bool:
         for sub_folder in config.COMPOSE_SUBFOLDERS:
             # logger.debug(sub_folder, "  \t", p)
@@ -31,7 +31,12 @@ def _append_file_change(changed_files: list[Path], file_path, change_string) -> 
     ########################################
     file_path = Path(file_path)
     if _in_watched_folder(file_path):
-        changed_files.append((file_path, change_string))
+        changed_files.append(
+            {
+                "path": file_path,
+                "status": change_string
+            }
+        )
 
     return changed_files
 
@@ -90,40 +95,8 @@ def _pull_repo(repo_dir: Path):
         origin = repo.remotes.origin
         origin.pull()
 
-        # Get the latest commit after pull
-        latest_commit = repo.head.commit
+        logger.debug(f"Updated the existing repository in '{repo_dir}'")
 
-        if previous_commit:
-            # Compare with the last known commit
-            for diff in latest_commit.diff(previous_commit):
-                # changed_files.append((diff.a_path, diff.change_type))
-
-                if diff.change_type == 'A':
-                    # changed_files.append((diff.a_path, 'added'))
-                    changed_files = _append_file_change(
-                        changed_files, diff.a_path, "added")
-                elif diff.change_type == 'M':
-                    # changed_files.append((diff.a_path, 'modified'))
-                    changed_files = _append_file_change(
-                        changed_files, diff.a_path, "modified")
-                elif diff.change_type == 'D':
-                    # changed_files.append((diff.a_path, 'deleted'))
-                    changed_files = _append_file_change(
-                        changed_files, diff.a_path, "deleted")
-        else:
-            # If no previous commit exists, list all files as 'added'
-            for file_path in repo.head.commit.tree.traverse():
-                # Only include files (not directories)
-                if file_path.type == 'blob':
-                    # changed_files.append((file_path.path, 'added'))
-                    changed_files = _append_file_change(
-                        changed_files, file_path.path, "added")
-
-        # Save the latest commit hash for future comparisons
-
-        _write_last_commit_hash(repo.head.commit.hexsha)
-
-        return f"Updated the existing repository in '{repo_dir}'", changed_files
     else:
         logger.critical(
             f"The repository in '{repo_dir}' is bare. Bare repos are currently not supported")
@@ -244,16 +217,22 @@ def load_git_repo() -> list[Path, str]:
     # logger.info(f"Loading Git Repo \n\tfrom: {repo_url_censored}\n\tfrom: {repo_dir.absolute()}")
 
     changes = _update_repo(repo_url, repo_dir)
-    changes = [(config.PATH_FOLDER_GIT_BASE.joinpath(change[0]), change[1])
-               for change in changes]
+
+    for change in changes:
+        change["path"] = config.PATH_FOLDER_GIT_BASE.joinpath(change["path"])
 
     if changes:
         # logger.debug("Changed files:")
         _change_str = "Git file changes:\n"
 
-        for file, status in changes:
-            _change_str = _change_str + \
-                f"{' '*4}{str(file.relative_to(config.PATH_FOLDER_GIT_BASE)):<15}: {status}\n"
+        for change in changes:
+            status: str = change["status"]
+            status_str = f"{status}:".ljust(10)
+
+            file: Path = change["path"]
+            file_str = str(file.relative_to(config.PATH_FOLDER_GIT_BASE))
+
+            _change_str = _change_str + f"{' '*4}{status_str} {file_str}\n"
 
         logger.debug(_change_str)
 
