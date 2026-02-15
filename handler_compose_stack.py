@@ -6,131 +6,28 @@ import logging
 
 ####################################################################################################
 
-logger = logging.getLogger(config.FEATURE__LOGGING__BASE_NAME).getChild(__name__)
-
-# logger = logging.getLogger(__name__)
-
-####################################################################################################
-
-
-def get_all_stack_folders():
-    # TODO keep doing what ever I was doin
-    # scans the "compose_folder" for possible compose.yaml files
-
-    print(config.COMPOSE_SUBFOLDERS)
-
-    if isinstance(config.COMPOSE_SUBFOLDERS, (list, tuple, set)):
-        COMPOSE_FOLDERS = [config.PATH_FOLDER_GIT_BASE.joinpath(
-            sub_folder) for sub_folder in config.COMPOSE_SUBFOLDERS]
-    else:
-        COMPOSE_FOLDERS = [config.PATH_FOLDER_GIT_BASE.joinpath(
-            config.COMPOSE_SUBFOLDERS)]
-
-    services = []
-
-    for folder in COMPOSE_FOLDERS:
-        # for path_object in dir.rglob('*/'):
-        for path_object in folder.iterdir():
-            service_data = None
-
-            if path_object.is_dir():
-                # print("Checking...", "\t", path_object)
-                try:
-                    logger.debug(
-                        f"compose yaml file found in path: {path_object}")
-                    service_data = _get_service_dir(path_object)
-
-                except FileNotFoundError:
-                    # print("No compose yaml file found")
-                    logger.debug(
-                        f"No compose yaml file found in path: {path_object}")
-                    pass
-
-            else:
-                continue
-                raise TypeError(
-                    f"path_object is of unknown type: {type(path_object)}"
-                )
-
-            print(service_data)
-            print()
-
-            services.append(service_data)
-
-    return services
-
-
-def _get_service_dir(service_path: Path):
-
-    service_name = service_path.name
-
-    def _get_compose_file():
-        # find compose file
-        # must either be 'docker-compose.yml' or 'docker-compose.yaml' or '<service name>.yml' or '<service name>.yaml'
-        # 'docker-compose.yml' takes priority
-
-        compose_files = [
-            "docker-compose.yml",
-            "docker-compose.yaml",
-            f"{service_name}.yml",
-            f"{service_name}.yaml"
-        ]
-
-        for file_name in compose_files:
-            compose_file = service_path.joinpath(file_name)
-            # print(compose_file, compose_file.exists())
-
-            if compose_file.exists():
-                return compose_file
-
-        raise FileNotFoundError(
-            f"No compose file found in dir: {service_path}"
-        )
-
-    def _get_env_file():
-        # find .env file
-        # must either be '.env' or '<service name>.env'
-        # '.env' takes priority
-
-        env_file = service_path.joinpath(".env")
-        # print(env_file, env_file.exists())
-
-        if not env_file.exists():
-            env_file = service_path.joinpath(f"{service_name}.env")
-            # print(env_file, env_file.exists())
-
-            if not env_file.exists():
-                env_file = None  # No .env file exists
-
-        return env_file
-
-    {
-        "compose_file": _get_compose_file(),
-        "env_file": _get_env_file(),
-        "service_name": service_name
-    }
-
-    return service_path
+logger = logging.getLogger(
+    config.FEATURE__LOGGING__BASE_NAME).getChild(__name__)
 
 
 ####################################################################################################
-
 def _check_stack_folder_is_template(stack_folder: Path | str):
     template_formats = [
         "_template",
         "_template_",
         "__template",
     ]
-    
+
     stack_folder = str(stack_folder)
-    
+
     for template in template_formats:
         if stack_folder.find(template) != -1:
             return True
-    
+
     return False
 
-def get_all_stack_folders_v2():
+
+def get_all_stack_folders():
     # scans the "compose_folder" for possible compose.yaml files
 
     # print(config.COMPOSE_SUBFOLDERS)
@@ -142,8 +39,8 @@ def get_all_stack_folders_v2():
     stack_folders: list[Path] = []
 
     # print("Stack folders found:")
-    logger.debug(f"Searching for stack folders in git sub-directorys {config.COMPOSE_SUBFOLDERS} :")
-    
+    logger.debug(
+        f"Searching for stack folders in git sub-directorys {config.COMPOSE_SUBFOLDERS} :")
 
     for folder in COMPOSE_FOLDERS:
         stack_compose_files = _find_compose_files(folder)
@@ -157,7 +54,8 @@ def get_all_stack_folders_v2():
                 # eg. the path "my_compose_folder/my_app/compose.yaml" is valid
                 # but the path "my_compose_folder/compose.yaml" is not valid
                 # print(s_folder_rel)
-                logger.debug(f"{' '*4}compose sub-folder found: {s_folder_rel}")
+                logger.debug(
+                    f"{' '*4}compose sub-folder found: {s_folder_rel}")
 
                 if _check_stack_folder_is_template(s_folder_rel):
                     logger.debug(f"{' '*8}skipping template folder")
@@ -197,21 +95,6 @@ def _find_compose_files(directory) -> list[Path]:
 
 ####################################################################################################
 ####################################################################################################
-
-
-def _get_updated_stack_folders_v2(update_files: list[Path, str]):
-    # TODO don't remember waht this does, do I still need it?
-    # returns folder paths of stacks that have changed files and should be restarted
-
-    all_stack_folders = get_all_stack_folders()
-
-    for change in update_files:
-        file_path = change[0]
-        if file_path in all_stack_folders:
-            pass
-####################################################################################################
-
-
 def get_updated_stack_folders(update_files: list[tuple[Path, str]]) -> list[Path]:
     """Get Path list of stack folders that have changed files
 
@@ -225,41 +108,9 @@ def get_updated_stack_folders(update_files: list[tuple[Path, str]]) -> list[Path
     list[Path]
         a list of folders paths containing changed docker stacks
     """
+
     all_stack_folders = get_all_stack_folders()
-    files: list[Path] = [change[0] for change in update_files]
-
-    changed_stack_folders = set()
-
-    # Check if each file is in one of the folders
-    for file in files:
-        stack_folder = file.parent.absolute()
-        if stack_folder in all_stack_folders:
-            changed_stack_folders.add(stack_folder)
-
-        # if _is_file_in_folders(file, all_stack_folders):
-        #     print(f"{file} is in one of the folders.")
-        # else:
-        #     print(f"{file} is not in any of the folders.")
-
-    return sorted(changed_stack_folders)
-
-
-def get_updated_stack_folders_v2(update_files: list[tuple[Path, str]]) -> list[Path]:
-    """Get Path list of stack folders that have changed files
-
-    Parameters
-    ----------
-    update_files : list[tuple[Path, str]]
-        file change list as generated by handler_git.load_git_repo()
-
-    Returns
-    -------
-    list[Path]
-        a list of folders paths containing changed docker stacks
-    """
-
-    all_stack_folders = get_all_stack_folders_v2()
-    changed_stack_folders:set[Path] = set()
+    changed_stack_folders: set[Path] = set()
 
     # Check if each file is in one of the folders
     for change in update_files:
@@ -276,12 +127,14 @@ def get_updated_stack_folders_v2(update_files: list[tuple[Path, str]]) -> list[P
 
     changed_stack_folders = sorted(changed_stack_folders)
 
-    logger.info(f"{'No' if len(changed_stack_folders) < 1 else len(changed_stack_folders)} Stacks found with changed files:")
-    
+    logger.info(
+        f"{'No' if len(changed_stack_folders) < 1 else len(changed_stack_folders)} Stacks found with changed files:")
+
     if len(changed_stack_folders) > 1:
         for changed_stack in changed_stack_folders:
-            logger.info(f"{' '*4}{changed_stack.relative_to(config.PATH_FOLDER_GIT_BASE)}")
-        
+            logger.info(
+                f"{' '*4}{changed_stack.relative_to(config.PATH_FOLDER_GIT_BASE)}")
+
     return changed_stack_folders
 
 

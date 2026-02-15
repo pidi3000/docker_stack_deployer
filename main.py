@@ -206,7 +206,7 @@ def main():
     setup_logger()
 
     changed_files = handler_git.load_git_repo()
-    changed_stack_folders = handler_compose_stack.get_updated_stack_folders_v2(
+    changed_stack_folders = handler_compose_stack.get_updated_stack_folders(
         changed_files)
     # ? list of paths of all compose stacks that have had files changed in the git repo since last check
 
