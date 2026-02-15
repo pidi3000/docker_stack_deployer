@@ -1,8 +1,6 @@
 import logging.handlers
 import config
 import handler_git
-import handler_docker
-import handler_docker_class
 from handler_docker_class import Stack_Handler
 import handler_compose_stack
 
