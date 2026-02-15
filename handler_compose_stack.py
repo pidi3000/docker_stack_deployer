@@ -115,6 +115,21 @@ def _get_service_dir(service_path: Path):
 
 ####################################################################################################
 
+def _check_stack_folder_is_template(stack_folder: Path | str):
+    template_formats = [
+        "_template",
+        "_template_",
+        "__template",
+    ]
+    
+    stack_folder = str(stack_folder)
+    
+    for template in template_formats:
+        if stack_folder.find(template) != -1:
+            return True
+    
+    return False
+
 def get_all_stack_folders_v2():
     # scans the "compose_folder" for possible compose.yaml files
 
@@ -143,7 +158,11 @@ def get_all_stack_folders_v2():
                 # but the path "my_compose_folder/compose.yaml" is not valid
                 # print(s_folder_rel)
                 logger.debug(f"{' '*4}compose sub-folder found: {s_folder_rel}")
-                stack_folders.append(s_folder)
+
+                if _check_stack_folder_is_template(s_folder_rel):
+                    logger.debug(f"{' '*8}skipping template folder")
+                else:
+                    stack_folders.append(s_folder)
 
     # stack_folders = sorted(stack_folders)
 
