@@ -2,6 +2,7 @@
 import config
 
 import logging
+import shutil
 
 from pathlib import Path
 from urllib.parse import urlparse, urlunparse, ParseResult
@@ -52,9 +53,6 @@ def _write_last_commit_hash(commit_hahs: str):
 
 
 def _clone_repo(repo_url, repo_dir: Path):
-
-    changed_files = []
-
     # Clone the repository if it doesn't exist
     if hasattr(config, "GIT_BRANCH") and len(config.GIT_BRANCH.strip()) > 1:
         Repo.clone_from(repo_url, repo_dir, branch=config.GIT_BRANCH)
@@ -62,21 +60,26 @@ def _clone_repo(repo_url, repo_dir: Path):
         Repo.clone_from(repo_url, repo_dir)
 
     # Save the initial commit hash
-    repo = Repo(repo_dir)
-    _write_last_commit_hash(repo.head.commit.hexsha)
 
-    # On the first clone, list all files as 'added'
-    for file_path in repo.head.commit.tree.traverse():
-        # Only include files (not directories)
-        if file_path.type == 'blob':
-            changed_files = _append_file_change(
-                changed_files, file_path.path, "added")
-            # changed_files.append((file_path.path, 'added'))
+    # ? repo is always cloned
+    # repo = Repo(repo_dir)
+    # _write_last_commit_hash(repo.head.commit.hexsha)
+    # # On the first clone, list all files as 'added'
+    # for file_path in repo.head.commit.tree.traverse():
+    #     # Only include files (not directories)
+    #     if file_path.type == 'blob':
+    #         changed_files = _append_file_change(
+    #             changed_files, file_path.path, "added")
+    #         # changed_files.append((file_path.path, 'added'))
 
-    return f"Cloned repository from '{config.GIT_URL}' into '{repo_dir}'", changed_files
+    logger.debug(f"finnished cloning repository")
+    # logger.debug(f"Cloned repository from '{config.GIT_URL}' into '{repo_dir}'")
 
 
 def _pull_repo(repo_dir: Path):
+    """Currently not used"""
+    raise NotImplementedError("The pull methode is currently not in use")
+
     changed_files = []
 
     repo = Repo(repo_dir)
@@ -122,10 +125,54 @@ def _pull_repo(repo_dir: Path):
 
         return f"Updated the existing repository in '{repo_dir}'", changed_files
     else:
+        logger.critical(
+            f"The repository in '{repo_dir}' is bare. Bare repos are currently not supported")
+        raise NotImplementedError(
+            f"The repository in '{repo_dir}' is bare. Bare repos are currently not supported")
         return f"The repository in '{repo_dir}' is bare.", changed_files
 
 
-def _clone_or_update_repo(repo_url, repo_dir):
+def _get_changed_files(repo_dir: Path):
+    changed_files = []
+
+    repo = Repo(repo_dir)
+    previous_commit = _load_last_commit_hash()
+    latest_commit = repo.head.commit
+
+    if previous_commit:
+        # Compare with the last known commit
+        for diff in latest_commit.diff(previous_commit):
+            # changed_files.append((diff.a_path, diff.change_type))
+
+            if diff.change_type == 'A':
+                # changed_files.append((diff.a_path, 'added'))
+                changed_files = _append_file_change(
+                    changed_files, diff.a_path, "added")
+            elif diff.change_type == 'M':
+                # changed_files.append((diff.a_path, 'modified'))
+                changed_files = _append_file_change(
+                    changed_files, diff.a_path, "modified")
+            elif diff.change_type == 'D':
+                # changed_files.append((diff.a_path, 'deleted'))
+                changed_files = _append_file_change(
+                    changed_files, diff.a_path, "deleted")
+    else:
+        # If no previous commit exists, list all files as 'added'
+        for file_path in repo.head.commit.tree.traverse():
+            # Only include files (not directories)
+            if file_path.type == 'blob':
+                # changed_files.append((file_path.path, 'added'))
+                changed_files = _append_file_change(
+                    changed_files, file_path.path, "added")
+
+    # Save the latest commit hash for future comparisons
+
+    _write_last_commit_hash(repo.head.commit.hexsha)
+
+    return changed_files
+
+
+def _update_repo(repo_url, repo_dir):
     """
     Clones a Git repository if it doesn't exist locally. 
     If it exists, pulls the latest changes and returns a list of changed files since the last update.
@@ -140,39 +187,29 @@ def _clone_or_update_repo(repo_url, repo_dir):
            and a list of changed files with their statuses (added, modified, deleted).
     """
     repo_dir = Path(repo_dir)  # Convert the directory to a Path object
-    logger.debug(
-        f"Last commit hash saved is: {_load_last_commit_hash()}")
+    logger.debug(f"Last commit hash saved is: {_load_last_commit_hash()}")
 
-    message = None
-    changed_files = []
-
-    try:
-        changed_files = []
-        previous_commit = None
-
-        # If the directory already contains a git repo, pull updates
-        if repo_dir.exists() and repo_dir.is_dir():
-            message, changed_files = _pull_repo(repo_dir)
+    if repo_dir.exists():
+        logger.debug(f"Removing old repo folder from: {repo_dir}")
+        if repo_dir.is_dir():
+            shutil.rmtree(repo_dir)
 
         else:
-            message, changed_files = _clone_repo(
-                repo_url, repo_dir)
+            raise ValueError(
+                f"The set 'repo_dir' path is not a directory: {repo_dir}"
+            )
 
-    except (GitCommandError, InvalidGitRepositoryError) as e:
-        raise
-        return f"An error occurred while handling the repository: {e}", []
+    _clone_repo(repo_url, repo_dir)
 
-    return message, changed_files
+    changed_files = _get_changed_files(repo_dir)
+
+    return changed_files
 
 
 ####################################################################################################
 ####################################################################################################
 
 def _add_credentials_to_url(url, username, password):
-    # Parse the given URL into components
-    # logger.debug(url)
-    # logger.debug(username)
-    # logger.debug(password)
     parsed_url: ParseResult = urlparse(url)
 
     # Construct netloc with username and password
@@ -195,20 +232,20 @@ def load_git_repo() -> list[Path, str]:
     repo_url_censored = _add_credentials_to_url(
         url=config.GIT_URL,
         username=config.GIT_USER,
-        password=f"{config.GIT_PASS[:20]}{'*'*40}"
+        password=f"{config.GIT_PASS[:20]}{'*'*20}"
     )
 
     # repo_dir = Path(__file__).parent.joinpath(config.GIT_BASE_FOLDER)
     repo_dir = config.PATH_FOLDER_GIT_BASE
 
-    logger.debug(f"repo_url={repo_url_censored}")
-    logger.debug(f"repo_dir={str(repo_dir)}")
+    logger.info(f"Loading Git Repo")
+    logger.info(f"\tfrom: {repo_url_censored}")
+    logger.info(f"\tto:   {repo_dir.absolute()}")
+    # logger.info(f"Loading Git Repo \n\tfrom: {repo_url_censored}\n\tfrom: {repo_dir.absolute()}")
 
-    message, changes = _clone_or_update_repo(repo_url, repo_dir)
+    changes = _update_repo(repo_url, repo_dir)
     changes = [(config.PATH_FOLDER_GIT_BASE.joinpath(change[0]), change[1])
                for change in changes]
-
-    logger.debug(message)
 
     if changes:
         # logger.debug("Changed files:")

@@ -3,6 +3,7 @@
 
 config.py
 git_last_commit.txt
+docker_stack_deployer_data/*
 git_base/*
 stack_running/
 stack_good/
