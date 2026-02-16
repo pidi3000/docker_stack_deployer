@@ -27,7 +27,10 @@ def _check_stack_folder_is_template(stack_folder: Path | str):
     return False
 
 
-def get_all_stack_folders():
+def get_all_git_stack_folders(make_path_relative_to_git_base: bool = False):
+    """Get all stacks found in git repo
+
+    """
     # scans the "compose_folder" for possible compose.yaml files
 
     # print(config.COMPOSE_SUBFOLDERS)
@@ -43,28 +46,62 @@ def get_all_stack_folders():
         f"Searching for stack folders in git sub-directorys {config.COMPOSE_SUBFOLDERS} :")
 
     for folder in COMPOSE_FOLDERS:
-        stack_compose_files = _find_compose_files(folder)
-        for compose_file in stack_compose_files:
-            s_folder = compose_file.parent
-            s_folder_rel = s_folder.relative_to(config.PATH_FOLDER_GIT_BASE)
+        stack_folders.extend(
+            get_stack_from_folder(
+                search_folder=folder,
+                parent_path=config.PATH_FOLDER_GIT_BASE,
+                make_path_relative=make_path_relative_to_git_base
+            )
+        )
 
-            # print(str(s_folder_rel).ljust(40), "\t", len(s_folder_rel.parts), "\t", s_folder_rel.parts)
-            if len(s_folder_rel.parts) >= 2:
-                # If path is a sub-directory/not in the top level compose path
-                # eg. the path "my_compose_folder/my_app/compose.yaml" is valid
-                # but the path "my_compose_folder/compose.yaml" is not valid
-                # print(s_folder_rel)
+    logger.debug("Finished searching")
+
+    return stack_folders
+
+
+def get_stack_from_folder(search_folder: Path, parent_path: Path = None, make_path_relative: bool = False):
+    """Searches for compose files in the `search_folder`
+
+    if `make_path_relative` is set, all stack folder paths will be relative to `parent_path` (if possible, other wise they are absolute)
+    """
+
+    stack_folders: list[Path] = []
+
+    logger.debug(f"Searching for stack folders in directory: {search_folder}")
+
+    stack_compose_files = _find_compose_files(search_folder)
+    for compose_file in stack_compose_files:
+        s_folder = compose_file.parent
+
+        if parent_path is None:
+            s_folder_rel = s_folder
+
+        else:
+            if s_folder.is_relative_to(parent_path):
+                s_folder_rel = s_folder.relative_to(parent_path)
+            else:
                 logger.debug(
-                    f"{' '*4}compose sub-folder found: {s_folder_rel}")
+                    f"Directory '{s_folder}' is not a sub-directory of '{parent_path}"
+                )
+                s_folder_rel = s_folder
 
-                if _check_stack_folder_is_template(s_folder_rel):
-                    logger.debug(f"{' '*8}skipping template folder")
+        if len(s_folder_rel.parts) >= 2:
+            # If path is a sub-directory/not in the top level compose path
+            # eg. the path "my_compose_folder/my_app/compose.yaml" is valid
+            # but the path "my_compose_folder/compose.yaml" is not valid
+
+            logger.debug(f"{' '*4}compose sub-folder found: {s_folder_rel}")
+
+            if _check_stack_folder_is_template(s_folder_rel):
+                logger.debug(f"{' '*8}skipping template folder")
+            else:
+                if make_path_relative:
+                    stack_folders.append(s_folder_rel)
+
                 else:
                     stack_folders.append(s_folder)
 
-    # stack_folders = sorted(stack_folders)
-
-    logger.debug("Finished searching")
+    logger.debug(f"Finished searching in directory: {search_folder}")
 
     return stack_folders
 
@@ -109,7 +146,7 @@ def get_updated_stack_folders(update_files: list[tuple[Path, str]]) -> list[Path
         a list of folders paths containing changed docker stacks
     """
 
-    all_stack_folders = get_all_stack_folders()
+    all_stack_folders = get_all_git_stack_folders()
     changed_stack_folders: set[Path] = set()
 
     # Check if each file is in one of the folders
