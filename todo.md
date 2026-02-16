@@ -1,7 +1,8 @@
 # ToDo
 
-- [ ] Implement startup priority property for services
-- [ ] Implement healthcheck timout into deploy.yml file
+- [x] Implement startup priority property for services
+- [x] Implement healthcheck timeout into deploy.yml file
+- [ ] load git password/token from secrets file?
 - [x] check "stack_running" directory for old files/folders (it can sometimes happen that old stack folders are left without removing)
     This could happen when the git repo and the "last_commit" folders/file get removed and the script is rerun
     or more likely when a stack is completly removed from the repo.

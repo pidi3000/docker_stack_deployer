@@ -1,12 +1,13 @@
-import logging.handlers
 import config
 import handler_git
-from handler_docker_class import Stack_Handler
 import handler_compose_stack
 
 from pathlib import Path
+from handler_docker_class import Stack_Handler
+
 
 import logging
+import logging.handlers
 
 # ! TODO add deploy priority
 
@@ -216,7 +217,10 @@ def main():
 
         changed_stacks.append(stack_h)
 
-    changed_stacks = sorted(changed_stacks, key=lambda x: x.STACK_NAME)
+    changed_stacks = sorted(
+        changed_stacks,
+        key=lambda x: x.get_deploy_settings().priority
+    )
     # changed_stacks = sorted(changed_stacks, key=lambda x: x.get_deploy_settings()["priority"])
 
     stack_handlers_untracked = _get_stacks_untracked()
@@ -273,7 +277,7 @@ def _get_stacks_remove(changed_stacks: list[Stack_Handler]) -> list[Stack_Handle
     for stack in changed_stacks:
         settings = stack.get_deploy_settings()
 
-        if settings is None or settings["deploy"] is False:
+        if settings.deploy is False:
             if stack.check_stack_running():
                 stack_handlers_to_remove.append(stack)
             else:
@@ -288,7 +292,7 @@ def _get_stacks_deploy(changed_stacks: list[Stack_Handler]) -> list[Stack_Handle
     for stack in changed_stacks:
         settings = stack.get_deploy_settings()
 
-        if settings is not None and settings["deploy"] is True:
+        if settings.deploy is True:
             stack_handlers_to_deploy.append(stack)
 
     return stack_handlers_to_deploy

@@ -6,6 +6,11 @@ import json
 import time
 import shutil
 import subprocess
+
+from typing import Literal, Any
+from typing_extensions import deprecated
+from pydantic import BaseModel, PositiveInt, ValidationError, field_validator
+
 from pathlib import Path
 
 import logging
@@ -57,6 +62,19 @@ base_logger = logging.getLogger(
     config.FEATURE__LOGGING__BASE_NAME).getChild("Stack_Handler")
 
 
+class Deploy_Config(BaseModel):
+    deploy: bool = False
+    method: Literal["blind", "simple", "canary"] = "blind"
+    priority: PositiveInt = 9999  # Default is 9999
+    timeout: PositiveInt = 90      # Default is 90
+
+    @field_validator('method', mode='before')
+    @classmethod
+    def ensure_list(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            return value.lower()
+
+
 class Stack_Handler:
 
     STACK_FOLDER_BASE: Path
@@ -68,7 +86,7 @@ class Stack_Handler:
 
     logger: logging.Logger
 
-    _deploy_settings = None
+    _deploy_settings: Deploy_Config = None
 
     def __init__(self, stack_folder_base: Path):
         stack_folder_base = stack_folder_base.relative_to(
@@ -275,30 +293,24 @@ class Stack_Handler:
 
         ####################################################################################################
 
-        if deploy_settings is None or not deploy_settings["deploy"]:
+        if deploy_settings.deploy is False:
             self.logger.info(f"Skipping deployment for stack: {
                              self.STACK_NAME}")
             return True
 
-        # deploy_stack: bool = deploy_settings["deploy"]
-
-        # TODO clean this up
-        # deploy_methode = settings["methode"] if "methode" not in settings else "blind"
-        deploy_methode = deploy_settings["methode"]
-
         try:
-            if deploy_methode == "blind":
+            if deploy_settings.method == "blind":
                 self._deploy_stack_blind()
                 return True
 
-            elif deploy_methode == "simple":
+            elif deploy_settings.method == "simple":
                 # return False
                 raise NotImplementedError(
                     "the `simple` deployment methode has not been implemented yet")
 
                 self._deploy_stack_simple(_is_redeploy)
 
-            elif deploy_methode == "canary":
+            elif deploy_settings.method == "canary":
                 # return False
                 raise NotImplementedError(
                     "the `canary` deployment methode has not been implemented yet")
@@ -306,7 +318,7 @@ class Stack_Handler:
             else:
                 # TODO raise error
                 raise ValueError(
-                    f"Invalid deployment methode: {deploy_methode}")
+                    f"Invalid deployment methode: {deploy_settings.method}")
 
         except Exception as e:
             self.logger.exception(
@@ -401,7 +413,7 @@ class Stack_Handler:
 
     ####################################################################################################
 
-    def get_deploy_settings(self, validate_settings: bool = True, force_reload: bool = False):
+    def get_deploy_settings(self, force_reload: bool = False) -> Deploy_Config:
         self.logger.debug(f"Loading deploy settings")
         self.logger.debug(f"\t{self._deploy_settings=}")
         self.logger.debug(f"\t{force_reload=}")
@@ -409,54 +421,29 @@ class Stack_Handler:
         if self._deploy_settings is not None and not force_reload:
             return self._deploy_settings
 
-        deploy_settings = self._load_deploy_settings()
-        self.logger.debug(f"{deploy_settings=}")
-
-        if not validate_settings:
-            self._deploy_settings = deploy_settings
-            return self._deploy_settings
+        deploy_settings_raw = self._load_deploy_settings_raw()
+        self.logger.debug(f"{deploy_settings_raw=}")
 
         # ! validate deploy settings are correct
-        if deploy_settings is None:
-            # TODO add logging
-            self.logger.debug(f"Could not load any deploy settings")
-            self._deploy_settings = deploy_settings
-            return self._deploy_settings
-            # raise TypeError(f"Could not load any deploy settings")
+        if deploy_settings_raw is None:
+            self.logger.info(
+                f"Could not load any deploy settings, loading with defaults")
+            self._deploy_settings = Deploy_Config()
 
-        # Validate "deploy"
-        if "deploy" not in deploy_settings or not isinstance(deploy_settings["deploy"], bool):
-            # TODO add logging
-            self.logger.warning(
-                f"parameter `deploy` is not set or not of type `bool`")
-            # raise ValueError(
-            #     f"parameter `deploy` is not set or not of type `bool`")
+        else:
+            self._deploy_settings = Deploy_Config(**deploy_settings_raw)
+            self.logger.debug(
+                f"Deploy settings loaded and validated successfully"
+            )
 
-        # Validate "methode"
-        if "methode" not in deploy_settings or not isinstance(deploy_settings["methode"], str):
-            # TODO add logging
-            self.logger.warning(
-                f"parameter `methode` is not set or not of type `str`")
-            # raise ValueError(
-            #     f"parameter `methode` is not set or not of type `str`")
-
-        if str(deploy_settings["methode"]).lower() not in ["blind", "simple", "canary"]:
-            # TODO add logging
-            self.logger.warning(
-                f"Value of parameter `methode` is invalid, must be one of: 'blind', 'simple', 'canary'")
-            # raise ValueError(f"parameter `methode` is not set")
-
-        self.logger.debug(f"Deploy settings loaded and validated successfully")
-        self._deploy_settings = deploy_settings
+        self.logger.debug(self._deploy_settings.model_dump())
         return self._deploy_settings
 
-    def _load_deploy_settings(self):
+    def _load_deploy_settings_raw(self):
         setting_files = [
             self.STACK_FOLDER_GIT.joinpath("deploy.yaml"),
             self.STACK_FOLDER_GIT.joinpath("deploy.yml")
         ]
-
-        deploy_settings = None
 
         for sf in setting_files:
             self.logger.debug(f"\tcheck file {sf}")
@@ -469,16 +456,21 @@ class Stack_Handler:
                     # deploy_settings = yaml.load(sf)
 
                 return deploy_settings
-                # ! --------------------------------------------------
-                break
 
             else:
                 self.logger.debug(f"\tdeploy file not found")
 
-        self.logger.debug(
-            f"\tno deploy settings file found, attempting to extract settings from compose file")
-        return self._extract_deploy_from_compose()
+        return None
 
+        # self.logger.debug(
+        #     f"\tno deploy settings file found, attempting to extract settings from compose file")
+        # return self._extract_deploy_from_compose()
+
+    @deprecated(
+        'This function is no longer supported'
+        'The deploy config is only loaded from a deploy yaml file',
+        category=None,
+    )
     def _extract_deploy_from_compose(self):
         """
         Extracts and returns the text within the block marked by 
@@ -488,6 +480,7 @@ class Stack_Handler:
         :return: String containing the text within the deploy block, 
                 or None if the block is not found.
         """
+        return None
 
         compose_files = [
             self.STACK_FOLDER_GIT.joinpath("compose.yaml"),
